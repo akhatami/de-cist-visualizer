@@ -63,7 +63,8 @@
                   format: (val, row) =>
                     row[r] == null
                       ? '–'
-                      : `${isNumber(row[r]) ? row[r]?.toFixed(2) : row[r]}` + ` `,
+                      : `${isNumber(row[r]) ? row[r]?.toFixed(2) : row[r]}` +
+                        ` `,
                   headerStyle: 'width: 8px',
                   autoWidth: false
                 }))
@@ -1451,7 +1452,9 @@ const maxRetroValue = computed(() =>
 // Used for limiting the right retrofit chart, that shows the values specified in `RETROFIT_VALUES_EXTRA` (overheating/underheating).
 const maxRetroValueExtra = computed(() =>
   Math.max(
-    ...RETROFIT_VALUES_EXTRA.map(r => beforeRetrofitData.value.selected[r] ?? 0),
+    ...RETROFIT_VALUES_EXTRA.map(
+      r => beforeRetrofitData.value.selected[r] ?? 0
+    ),
     ...RETROFIT_VALUES_EXTRA.map(r => afterRetrofitData.value.selected[r] ?? 0)
   )
 );
@@ -1548,7 +1551,10 @@ async function apiRequest(
       throw new Error(`${res.status} ${detail}`.slice(0, 300));
     }
     const data = await res.json();
-    return { ok: true, data: typeof data === "string" ? JSON.parse(data) : data };
+    return {
+      ok: true,
+      data: typeof data === "string" ? JSON.parse(data) : data
+    };
   } catch (err) {
     console.error(`${what} failed`, err);
     message(
@@ -1714,7 +1720,8 @@ async function predict() {
       if (
         passiveRetrofit.value.name === null &&
         coolingRetrofit.value.name ===
-          activeCoolingRetrofits.value[defaultCoolingRetrofitIndex]?.value.name &&
+          activeCoolingRetrofits.value[defaultCoolingRetrofitIndex]?.value
+            .name &&
         heatingRetrofit.value.name ===
           activeHeatingRetrofits.value[defaultHeatingRetrofitIndex]?.value.name
       ) {
@@ -1723,9 +1730,7 @@ async function predict() {
           "grey"
         );
       } else {
-        message(
-          `Computing retrofit impact for buildings: ${ids}`
-        );
+        message(`Computing retrofit impact for buildings: ${ids}`);
       }
 
       // Request prediction. See backend for the Pydantic models used.
@@ -1740,11 +1745,11 @@ async function predict() {
               r =>
                 // NOTE: The API backend passes this as a no-op to the prediction backend, if it is not sent.
                 r?.name !=
-                  activeHeatingRetrofits.value[defaultHeatingRetrofitIndex]?.value
-                    .name &&
+                  activeHeatingRetrofits.value[defaultHeatingRetrofitIndex]
+                    ?.value.name &&
                 r?.name !=
-                  activeCoolingRetrofits.value[defaultCoolingRetrofitIndex]?.value
-                    .name
+                  activeCoolingRetrofits.value[defaultCoolingRetrofitIndex]
+                    ?.value.name
             ),
             square_id: square // This is simply for some rudimentary backtracking of which square a retrofitted building is in.
           }),
@@ -1920,8 +1925,7 @@ const getDenormalizedRetrofitValue = function (
   for (const id of ids) {
     const b: any = buildingProperties.value.get(id);
     const area = b?.total_floor_area;
-    const own =
-      fallbackAttribute && !b?.has_retrofit ? null : b?.[attribute];
+    const own = fallbackAttribute && !b?.has_retrofit ? null : b?.[attribute];
     const value = own ?? (fallbackAttribute ? b?.[fallbackAttribute] : null);
     if (!Number.isFinite(value) || !Number.isFinite(area) || !(area > 0)) {
       continue;
