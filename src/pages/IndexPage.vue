@@ -61,7 +61,9 @@
                   name: r,
                   label: retrofitStyle[r]?.label.split(' ')[0] ?? '',
                   format: (val, row) =>
-                    `${isNumber(row[r]) ? row[r]?.toFixed(2) : row[r]}` + ` `,
+                    row[r] == null
+                      ? '–'
+                      : `${isNumber(row[r]) ? row[r]?.toFixed(2) : row[r]}` + ` `,
                   headerStyle: 'width: 8px',
                   autoWidth: false
                 }))
@@ -392,7 +394,7 @@
               <Responsive>
                 <template #main>
                   <Chart
-                    :key="beforeRetrofitData.selected.heat"
+                    :key="beforeRetrofitData.selected.heat ?? 0"
                     :size="{
                       width: 300,
                       height: Math.min(1000, windowHeight - 250)
@@ -400,11 +402,11 @@
                     :data="[
                       {
                         name: beforeRetrofitData.name,
-                        ...beforeRetrofitData.selected
+                        ...zeroIfNull(beforeRetrofitData.selected)
                       },
                       {
                         name: afterRetrofitData.name,
-                        ...afterRetrofitData.selected
+                        ...zeroIfNull(afterRetrofitData.selected)
                       }
                     ]"
                     :margin="{
@@ -499,7 +501,7 @@
               <Responsive>
                 <template #main="{ height }">
                   <Chart
-                    :key="beforeRetrofitData.selected.under"
+                    :key="beforeRetrofitData.selected.under ?? 0"
                     :size="{
                       width: 200,
                       height: Math.min(250, windowHeight - 250)
@@ -507,11 +509,11 @@
                     :data="[
                       {
                         name: beforeRetrofitData.name,
-                        ...beforeRetrofitData.selected
+                        ...zeroIfNull(beforeRetrofitData.selected)
                       },
                       {
                         name: afterRetrofitData.name,
-                        ...afterRetrofitData.selected
+                        ...zeroIfNull(afterRetrofitData.selected)
                       }
                     ]"
                     :margin="{
@@ -1203,7 +1205,7 @@ const paintBuildings = ref({
     [
       "interpolate",
       ["linear"],
-      ["get", "init_heat"], // Numerical GeoJSON property
+      ["to-number", ["get", "init_heat"], 0], // Numerical GeoJSON property, `null` (no data) becomes 0
       0,
       "#31ff49",
       400,
@@ -1413,16 +1415,7 @@ const beforeRetrofitData = computed<RetrofitResult>(() => {
         attr,
         getDenormalizedRetrofitValue(selectedBuildingIds.value, `init_${attr}`)
       ])
-    ) as RetrofitValues,
-    total: Object.fromEntries(
-      [...RETROFIT_VALUES, ...RETROFIT_VALUES_EXTRA].map(attr => [
-        attr,
-        getDenormalizedRetrofitValue(
-          buildingProperties.value.keys(),
-          `init_${attr}`
-        )
-      ])
-    ) as RetrofitValues
+    ) as RetrofitResult["selected"]
   };
 });
 
@@ -1433,34 +1426,30 @@ const afterRetrofitData = computed<RetrofitResult>(() => {
     selected: Object.fromEntries(
       [...RETROFIT_VALUES, ...RETROFIT_VALUES_EXTRA].map(attr => [
         attr,
-        getDenormalizedRetrofitValue(selectedBuildingIds.value, `pred_${attr}`)
-      ])
-    ) as RetrofitValues,
-    total: Object.fromEntries(
-      [...RETROFIT_VALUES, ...RETROFIT_VALUES_EXTRA].map(attr => [
-        attr,
+        // Buildings without a retrofit fall back to their initial value.
         getDenormalizedRetrofitValue(
-          buildingProperties.value.keys(),
-          `pred_${attr}`
+          selectedBuildingIds.value,
+          `pred_${attr}`,
+          `init_${attr}`
         )
       ])
-    ) as RetrofitValues
+    ) as RetrofitResult["selected"]
   };
 });
 
 // Used for limiting the left retrofit chart, that shows the values specified in `RETROFIT_VALUES`.
 const maxRetroValue = computed(() =>
   Math.max(
-    ...RETROFIT_VALUES.map(r => beforeRetrofitData.value.selected[r]),
-    ...RETROFIT_VALUES.map(r => afterRetrofitData.value.selected[r])
+    ...RETROFIT_VALUES.map(r => beforeRetrofitData.value.selected[r] ?? 0),
+    ...RETROFIT_VALUES.map(r => afterRetrofitData.value.selected[r] ?? 0)
   )
 );
 
 // Used for limiting the right retrofit chart, that shows the values specified in `RETROFIT_VALUES_EXTRA` (overheating/underheating).
 const maxRetroValueExtra = computed(() =>
   Math.max(
-    ...RETROFIT_VALUES_EXTRA.map(r => beforeRetrofitData.value.selected[r]),
-    ...RETROFIT_VALUES_EXTRA.map(r => afterRetrofitData.value.selected[r])
+    ...RETROFIT_VALUES_EXTRA.map(r => beforeRetrofitData.value.selected[r] ?? 0),
+    ...RETROFIT_VALUES_EXTRA.map(r => afterRetrofitData.value.selected[r] ?? 0)
   )
 );
 
@@ -1892,27 +1881,36 @@ function fadeSquare(e) {
   );
 }
 
-// Gets a total value that is divided by the total area of all the selected buildings.
+// Replaces `null` values by 0, for the charts.
+const zeroIfNull = (values: RetrofitResult["selected"]) =>
+  Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v ?? 0]));
+
+// Gets the floor-area weighted average of an attribute over the given buildings (i.e. the total value divided by the
+// total area of the buildings). Buildings that have no value (`null`/`undefined`/NaN) or no floor area are skipped in
+// both the numerator and the denominator. Returns `null` if no building is left (e.g. an empty selection).
+// If `fallbackAttribute` is given, it is used for buildings without a value for `attribute`, and also for buildings
+// without a retrofit (the backend may still send 0 for the `pred_` values of those buildings).
 // TODO: `attribute` should probably be of type `RETROFIT_VALUES | RETROFIT_VALUES_EXTRA`
 const getDenormalizedRetrofitValue = function (
-  iterable: IteratorObject<number> | number[],
-  attribute: string
-): number {
-  const numer = np.nansum(
-    np.array(
-      iterable
-        .map(id => buildingProperties.value.get(id))
-        .map(b => (b?.[attribute] ?? 0) * (b?.total_floor_area ?? 0))
-    ) ?? 0
-  );
-  const denom = np.nansum(
-    np.array(
-      iterable
-        .map(id => buildingProperties.value.get(id))
-        .map(b => b?.total_floor_area ?? 0)
-    ) ?? 0
-  );
-  return numer / denom;
+  ids: number[],
+  attribute: string,
+  fallbackAttribute?: string
+): number | null {
+  let numer = 0;
+  let denom = 0;
+  for (const id of ids) {
+    const b: any = buildingProperties.value.get(id);
+    const area = b?.total_floor_area;
+    const own =
+      fallbackAttribute && !b?.has_retrofit ? null : b?.[attribute];
+    const value = own ?? (fallbackAttribute ? b?.[fallbackAttribute] : null);
+    if (!Number.isFinite(value) || !Number.isFinite(area) || !(area > 0)) {
+      continue;
+    }
+    numer += value * area;
+    denom += area;
+  }
+  return denom > 0 ? numer / denom : null;
 };
 
 // Loads the buildings given a square ID.
