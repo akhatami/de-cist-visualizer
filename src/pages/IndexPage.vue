@@ -681,7 +681,8 @@ import {
   fetchRetrofits,
   predictRetrofits,
   requestJson,
-  resetRetrofits
+  resetRetrofits,
+  runRequest
 } from "@/api";
 import { remainingCredits, selectionRetrofitCost } from "@/utils/cost";
 import { buildPredictRequest, isDefaultSelection } from "@/utils/predict";
@@ -1378,23 +1379,9 @@ function message(str: string, color = "purple") {
 // True while a predict or reset request is in flight. Disables the Apply and Reset buttons.
 const busy = ref(false);
 
-// Performs a backend request through the API layer. On failure, a notification with the status is shown and `ok` is false,
-// so a failed request never looks like an empty response.
-// NOTE: A successful body can itself be `null` (e.g. `/api/reset/`), so success is reported via `ok`, not via the data.
-async function apiRequest<T>(
-  what: string,
-  request: () => Promise<T>
-): Promise<{ ok: true; data: T } | { ok: false }> {
-  try {
-    return { ok: true, data: await request() };
-  } catch (err) {
-    console.error(`${what} failed`, err);
-    message(
-      `${what} failed: ${err instanceof Error ? err.message : err}`,
-      "negative"
-    );
-    return { ok: false };
-  }
+// Performs a backend request through the API layer. On failure a notification with the status is shown and `ok` is false.
+function apiRequest<T>(what: string, request: () => Promise<T>) {
+  return runRequest(what, request, message);
 }
 
 // Gets the numeric id of a map feature. Maplibre converts numeric feature ids to numbers, ids that are not numeric

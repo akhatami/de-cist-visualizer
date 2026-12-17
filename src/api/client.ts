@@ -25,7 +25,7 @@ async function readErrorDetail(res: Response): Promise<string> {
     return typeof detail === "string" ? detail : JSON.stringify(detail);
   } catch {
     // The error body is not JSON, the status text is all there is.
-    return res.statusText;
+    return res.statusText || "Request failed";
   }
 }
 

@@ -5,6 +5,7 @@ import type { PredictRequest } from "@/utils/predict";
 import { requestJson } from "@/api/client";
 
 export { ApiError, requestJson } from "@/api/client";
+export { runRequest } from "@/api/request";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
