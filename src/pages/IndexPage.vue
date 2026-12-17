@@ -664,6 +664,8 @@ import {
   PassiveRetrofitValue,
   RETROFIT_VALUES_EXTRA,
   RetrofitResult,
+  type RetrofitValueName,
+  type RetrofitValuePrefix,
   RetrofittedBuilding,
   isRetrofitted
 } from "@/models/retrofit";
@@ -1144,18 +1146,22 @@ const retrofitCost = computed<number>(() =>
   )
 );
 
-// Gets the current social label. This contrived piece of code is needed, because Quasar/Vue tend to hide the item label from
-// the publically accessible fields of a ref. Note that you would need to add new social categories manually here.
-// TODO: Investigate a better solution.
-const socialLabel = computed(
-  () =>
-    [
-      ...socialFeaturesDemographic,
-      ...socialFeaturesFinancial,
-      ...socialFeaturesHousehold,
-      ...socialFeaturesTenure,
-      ...socialFeaturesUsage
-    ].find(s => s.value.name == socialFeature.value?.name)?.label
+// The labels of all the social features, by feature name. Quasar/Vue tend to hide the item label from the publically
+// accessible fields of a ref (the `socialFeature` only holds the `value` of an option), so it is looked up here.
+// NOTE: New social categories need to be added to this list manually.
+const socialLabels = new Map(
+  [
+    ...socialFeaturesDemographic,
+    ...socialFeaturesFinancial,
+    ...socialFeaturesHousehold,
+    ...socialFeaturesTenure,
+    ...socialFeaturesUsage
+  ].map(s => [s.value.name, s.label])
+);
+
+// Gets the current social label.
+const socialLabel = computed(() =>
+  socialFeature.value ? socialLabels.get(socialFeature.value.name) : undefined
 );
 
 // Values of all the squares of the currently selected social feature.
@@ -1271,38 +1277,36 @@ const histogramAxis = computed<
   }
 }));
 
-// The initial retrofit values (the left part of the graph). It distinguishes between selected buildings and all buildings (in a square).
-// TODO: Some nasty code duplication here. One way to solve it is by using a composable: a function that returns a computed function
-//       with "init_" or "pred_" passed into it.
-const beforeRetrofitData = computed<RetrofitResult>(() => {
+// The retrofit values of the selected buildings, for a graph. The values are read from the building properties that start
+// with `prefix`. Buildings without a retrofit fall back to their initial values if `fallbackPrefix` is given.
+function getRetrofitResult(
+  name: string,
+  prefix: RetrofitValuePrefix,
+  fallbackPrefix?: RetrofitValuePrefix
+): RetrofitResult {
   return {
-    name: "Before",
+    name,
     selected: Object.fromEntries(
       [...RETROFIT_VALUES, ...RETROFIT_VALUES_EXTRA].map(attr => [
         attr,
-        getDenormalizedRetrofitValue(selectedBuildingIds.value, `init_${attr}`)
-      ])
-    ) as RetrofitResult["selected"]
-  };
-});
-
-// The predicted retrofit values (the left part of the graph). It distinguishes between selected buildings and all buildings (in a square).
-const afterRetrofitData = computed<RetrofitResult>(() => {
-  return {
-    name: "After",
-    selected: Object.fromEntries(
-      [...RETROFIT_VALUES, ...RETROFIT_VALUES_EXTRA].map(attr => [
-        attr,
-        // Buildings without a retrofit fall back to their initial value.
         getDenormalizedRetrofitValue(
           selectedBuildingIds.value,
-          `pred_${attr}`,
-          `init_${attr}`
+          `${prefix}_${attr}`,
+          fallbackPrefix && `${fallbackPrefix}_${attr}`
         )
       ])
     ) as RetrofitResult["selected"]
   };
-});
+}
+
+// The initial retrofit values (the left part of the graph). It distinguishes between selected buildings and all buildings (in a square).
+const beforeRetrofitData = computed(() => getRetrofitResult("Before", "init"));
+
+// The predicted retrofit values (the left part of the graph). It distinguishes between selected buildings and all buildings (in a square).
+// Buildings without a retrofit fall back to their initial value.
+const afterRetrofitData = computed(() =>
+  getRetrofitResult("After", "pred", "init")
+);
 
 // Used for limiting the left retrofit chart, that shows the values specified in `RETROFIT_VALUES`.
 const maxRetroValue = computed(() =>
@@ -1723,11 +1727,10 @@ const zeroIfNull = (values: RetrofitResult["selected"]) =>
 // both the numerator and the denominator. Returns `null` if no building is left (e.g. an empty selection).
 // If `fallbackAttribute` is given, it is used for buildings without a value for `attribute`, and also for buildings
 // without a retrofit (the backend may still send 0 for the `pred_` values of those buildings).
-// TODO: `attribute` should probably be of type `RETROFIT_VALUES | RETROFIT_VALUES_EXTRA`
 const getDenormalizedRetrofitValue = function (
   ids: number[],
-  attribute: string,
-  fallbackAttribute?: string
+  attribute: RetrofitValueName,
+  fallbackAttribute?: RetrofitValueName
 ): number | null {
   let numer = 0;
   let denom = 0;

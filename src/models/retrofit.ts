@@ -67,6 +67,12 @@ export function isRetrofitted(
   return "retrofit" in prediction;
 }
 
+// The names of the retrofit values in the building properties: `init_` is the value before and `pred_` the predicted
+// value after the retrofit.
+export type RetrofitValuePrefix = "init" | "pred";
+export type RetrofitValueName =
+  `${RetrofitValuePrefix}_${RetrofitValue | RetrofitValueExtra}`;
+
 export interface RetrofitResult {
   name: string;
   // A value is `null` when no selected building has data for it.
