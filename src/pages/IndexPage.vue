@@ -1391,7 +1391,7 @@ const paintSocialFill = computed(() => {
 // The feature value of the square that is currently selected. It is found from the source features of the maplibre map, but
 // in theory you can also just find it in the 'socialJSON'.
 const selectedSquareFeatureValue = computed(() => {
-  if (socialFeature.value && selectedSquareId.value) {
+  if (socialFeature.value && selectedSquareId.value != undefined) {
     return (
       mapHolder?.map
         ?.querySourceFeatures("geojson")
@@ -1837,7 +1837,7 @@ function hoverBuildingLeave(e) {
 // Event handler for when the mouse enters a social feature square.
 function hoverSquareEnter(e) {
   if (e.features.length > 0) {
-    if (hoveredSquareId) {
+    if (hoveredSquareId != undefined) {
       mapHolder?.map?.getCanvas().style.setProperty("cursor", "pointer");
       mapHolder?.map?.setFeatureState(
         { source: "geojson", id: hoveredSquareId },
@@ -1862,7 +1862,7 @@ function hoverSquareEnter(e) {
 
 // Event handler for when the mouse leaves a social feature square.
 function hoverSquareLeave(e) {
-  if (hoveredSquareId) {
+  if (hoveredSquareId != undefined) {
     mapHolder?.map?.getCanvas().style.setProperty("cursor", "");
     mapHolder?.map?.setFeatureState(
       { source: "geojson", id: hoveredSquareId },
@@ -2008,7 +2008,7 @@ async function clickSquare(e) {
       return;
 
     const previousSquareId = selectedSquareId.value;
-    if (selectedSquareId.value) {
+    if (selectedSquareId.value != undefined) {
       mapHolder?.map?.setFeatureState(
         { source: "geojson", id: selectedSquareId.value },
         { selected: false }
