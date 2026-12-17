@@ -91,83 +91,17 @@
             </div>
 
             <q-separator></q-separator>
-            <div class="text-subtitle1 q-pt-md text-weight-medium"
-              >Choose Passive Retrofit Package</div
-            >
-            <q-option-group
-              dense
-              :options="retrofits"
-              v-model="passiveRetrofit"
-            >
-              <!-- TODO: Make this analogous to the active retrofits, instead of hardcoding first item as default. -->
-              <template #label-0="opt">
-                <div class="row items-center">
-                  <span>{{ opt.label }} (Default)</span>
-                </div>
-              </template>
-              <template #label="opt">
-                <div class="row items-center">
-                  <span
-                    :title="
-                      JSON.stringify(opt.value?.values)
-                        .substring(1)
-                        .replace('}', '')
-                    "
-                    >{{ opt.label }}</span
-                  >
-                </div>
-              </template>
-            </q-option-group>
-
-            <div class="text-subtitle1 q-pt-md text-weight-medium"
-              >Choose Heating Retrofit</div
-            >
-            <q-option-group
-              :options="activeHeatingRetrofits"
-              type="radio"
-              v-model="heatingRetrofit"
-              dense
-            >
-              <template #label="opt">
-                <div class="row items-center">
-                  <span
-                    >{{ opt.label }}
-                    {{
-                      opt.value.name ==
-                      activeHeatingRetrofits[defaultHeatingRetrofitIndex]?.value
-                        .name
-                        ? "(Default)"
-                        : ""
-                    }}</span
-                  >
-                </div>
-              </template>
-            </q-option-group>
-
-            <div class="text-subtitle1 q-pt-md text-weight-medium"
-              >Choose Cooling Retrofit</div
-            >
-            <q-option-group
-              :options="activeCoolingRetrofits"
-              type="radio"
-              v-model="coolingRetrofit"
-              dense
-            >
-              <template #label="opt">
-                <div class="row items-center">
-                  <span
-                    >{{ opt.label }}
-                    {{
-                      opt.value.name ==
-                      activeCoolingRetrofits[defaultCoolingRetrofitIndex]?.value
-                        .name
-                        ? "(Default)"
-                        : ""
-                    }}</span
-                  >
-                </div>
-              </template></q-option-group
-            >
+            <RetrofitSelection
+              v-model:passive="passiveRetrofit"
+              v-model:heating="heatingRetrofit"
+              v-model:cooling="coolingRetrofit"
+              :passive-options="PASSIVE_RETROFITS"
+              :heating-options="ACTIVE_HEATING_RETROFITS"
+              :cooling-options="ACTIVE_COOLING_RETROFITS"
+              :default-passive="DEFAULT_PASSIVE_RETROFIT"
+              :default-heating="DEFAULT_HEATING_RETROFIT"
+              :default-cooling="DEFAULT_COOLING_RETROFIT"
+            />
 
             <div class="q-gutter-md q-py-md">
               <q-btn
@@ -726,18 +660,31 @@ import { v4 as uuidv4 } from "uuid";
 import {
   RetrofitStyle,
   RETROFIT_VALUES,
-  ActiveRetrofitName,
-  PassiveRetrofitName,
-  ActiveRetrofit,
   ActiveRetrofitValue,
   PassiveRetrofitValue,
-  RetrofitPackage,
   RETROFIT_VALUES_EXTRA,
   RetrofitResult,
   RetrofittedBuilding,
-  PredictionEntry,
   isRetrofitted
 } from "@/models/retrofit";
+import {
+  ACTIVE_COOLING_RETROFITS,
+  ACTIVE_HEATING_RETROFITS,
+  DEFAULT_COOLING_RETROFIT,
+  DEFAULT_HEATING_RETROFIT,
+  DEFAULT_PASSIVE_RETROFIT,
+  PASSIVE_RETROFITS,
+  RETROFIT_DEFAULTS
+} from "@/models/retrofitOptions";
+import {
+  fetchBuildings,
+  fetchRetrofits,
+  predictRetrofits,
+  requestJson,
+  resetRetrofits
+} from "@/api";
+import { remainingCredits, selectionRetrofitCost } from "@/utils/cost";
+import { buildPredictRequest, isDefaultSelection } from "@/utils/predict";
 import {
   emptyFeatureCollection,
   type BuildingProperties,
@@ -777,6 +724,7 @@ import {
   type ChartAxisOptions
 } from "vue3-charts";
 import Labels from "@/components/LabelsLayer.vue"; // Custom component for labels above the bars.
+import RetrofitSelection from "@/components/RetrofitSelection.vue";
 
 // Docs: https://turfjs.org/
 import { center } from "@turf/turf";
@@ -863,25 +811,6 @@ const style = "minimal.json";
 // The starting zoom level.
 const defaultZoom = 12;
 
-// Maximum credits that a participant is allowed to spend.
-const creditAllowance = 1000;
-
-// Cost map for the retrofits.
-const retrofitCostMap: Record<
-  ActiveRetrofitName | PassiveRetrofitName,
-  number
-> = {
-  retrofit_no_cooling: 0,
-  retrofit_no_heating: 0,
-  retrofit_dx_airco: 8,
-  retrofit_gas_boiler: 0,
-  retrofit_heat_pump: 12,
-  retrofit_district_heating: 3,
-  shallow: 35,
-  deep: 40,
-  deep_limited_inf: 45
-};
-
 // Sanity checks to perform for the buildings.
 // NOTE: A missing value (`undefined` or `null`) never violates a check.
 const buildingSanityChecks: BuildingSanityCheck[] = [
@@ -911,108 +840,6 @@ const buildingSanityChecks: BuildingSanityCheck[] = [
     message: "Detached building with adiabatic walls"
   }
 ];
-
-// The passive retrofit packages (reactive).
-// TODO: doesn't really need to be reactive... Turn into const at some point.
-const retrofits = ref<RetrofitPackage[]>([
-  {
-    label: "None",
-    value: { name: null, values: {} }
-  },
-  {
-    label: "Shallow",
-    value: {
-      name: "shallow",
-      values: {
-        wall: 3.9,
-        roof: 4.2,
-        floor: 3.1,
-        window: 2
-      }
-    }
-  },
-  // {
-  //   label: "Deep",
-  //   value: {
-  //     name: "deep",
-  //     values: {
-  //       wall: 6.2,
-  //       roof: 8.3,
-  //       floor: 5.7,
-  //       window: 3
-  //     }
-  //   }
-  // },
-  {
-    label: "Deep",
-    value: {
-      name: "deep_limited_inf",
-      values: {
-        wall: 6.2,
-        roof: 8.3,
-        floor: 5.7,
-        window: 3,
-        inf_rate: 0.0004
-      }
-    }
-  }
-]);
-
-// The active cooling and heating retrofit packages (reactive).
-// NOTE: These are reactive due to some strange issue with selecting a default value if they were consts.
-//       Should probably investigate at some point...
-const activeCoolingRetrofits = ref<ActiveRetrofit[]>([
-  {
-    label: "None",
-    value: { name: "retrofit_no_cooling", retro_type: "cooling" }
-  },
-  {
-    label: "Air Conditioning",
-    value: {
-      name: "retrofit_dx_airco",
-      retro_type: "cooling",
-      params: { dx_cop: 4 }
-    }
-  }
-]);
-const activeHeatingRetrofits = ref<ActiveRetrofit[]>([
-  {
-    label: "None",
-    value: { name: "retrofit_no_heating", retro_type: "heating" }
-  },
-  {
-    label: "Gas Boiler",
-    value: {
-      name: "retrofit_gas_boiler",
-      retro_type: "heating",
-      params: { boiler_eff: 0.95 }
-    }
-  },
-  {
-    label: "Heat Pump",
-    value: {
-      name: "retrofit_heat_pump",
-      retro_type: "heating",
-      params: { hp_cop: 5 }
-    }
-  }
-  // {
-  //   label: "District Heating",
-  //   value: { name: "retrofit_district_heating", retro_type: "heating" }
-  // }
-]);
-
-// The default active retrofits. The selected default gets a (Default) label behind it in the UI.
-const defaultCoolingRetrofitIndex = activeCoolingRetrofits.value.findIndex(
-  r => r.value.name === "retrofit_no_cooling"
-);
-const defaultHeatingRetrofitIndex = activeHeatingRetrofits.value.findIndex(
-  r => r.value.name === "retrofit_gas_boiler"
-);
-const defaultCoolingRetrofit =
-  activeCoolingRetrofits.value[defaultCoolingRetrofitIndex]!.value;
-const defaultHeatingRetrofit =
-  activeHeatingRetrofits.value[defaultHeatingRetrofitIndex]!.value;
 
 // All the social features to show.
 const socialFeaturesUsage: SocialFeature[] = [
@@ -1228,11 +1055,11 @@ const paintBuildings: FillExtrusionLayerSpecification["paint"] = {
 const buildings = ref<BuildingCollection>(emptyFeatureCollection());
 
 // The currently selected cooling/heating retrofit.
-const coolingRetrofit = ref<ActiveRetrofitValue>(defaultCoolingRetrofit);
-const heatingRetrofit = ref<ActiveRetrofitValue>(defaultHeatingRetrofit);
+const coolingRetrofit = ref<ActiveRetrofitValue>(DEFAULT_COOLING_RETROFIT);
+const heatingRetrofit = ref<ActiveRetrofitValue>(DEFAULT_HEATING_RETROFIT);
 
 // The currently selected passive retrofit.
-const passiveRetrofit = ref<PassiveRetrofitValue>(retrofits.value[0]!.value);
+const passiveRetrofit = ref<PassiveRetrofitValue>(DEFAULT_PASSIVE_RETROFIT);
 
 // Refs for the expansion menus in the side panel.
 const showSocialFeatures = ref<boolean>(false);
@@ -1299,38 +1126,22 @@ const retrofitTableColumns: QTableColumn[] = (
 }));
 
 // Get the remaining spendable credits based on current retrofit costs and the max allowance.
-const credits = computed<number>(() => {
-  let acc = 0;
-  for (const building of Object.values(retrofittedBuildings.value)) {
-    acc += buildingRetrofitCost(building);
-  }
-  return creditAllowance - acc;
-});
+const credits = computed<number>(() =>
+  remainingCredits(retrofittedBuildings.value)
+);
 
 // Gets the retrofit cost of the currently selected buildings and options.
-const retrofitCost = computed<number>(() => {
-  let cost = 0;
-  const modRetro = selectedBuildingIds.value.filter(
-    id => id in retrofittedBuildings.value
-  );
-  const newRetro = selectedBuildingIds.value.filter(
-    id => !(id in retrofittedBuildings.value)
-  );
-
-  const newRetroCost =
-    costOf(coolingRetrofit.value.name) +
-    costOf(heatingRetrofit.value.name) +
-    costOf(passiveRetrofit.value.name);
-
-  cost += (newRetro.length + modRetro.length) * newRetroCost;
-
-  modRetro.forEach(mr => {
-    const building = retrofittedBuildings.value[mr];
-    if (building) cost -= buildingRetrofitCost(building);
-  });
-
-  return cost;
-});
+const retrofitCost = computed<number>(() =>
+  selectionRetrofitCost(
+    {
+      buildingIds: selectedBuildingIds.value,
+      cooling: coolingRetrofit.value,
+      heating: heatingRetrofit.value,
+      passive: passiveRetrofit.value
+    },
+    retrofittedBuildings.value
+  )
+);
 
 // Gets the current social label. This contrived piece of code is needed, because Quasar/Vue tend to hide the item label from
 // the publically accessible fields of a ref. Note that you would need to add new social categories manually here.
@@ -1555,22 +1366,6 @@ let activeTouchId = null;
 // FUNCTIONS
 //========================================================================
 
-// Get the cost of a single retrofit by name. Unknown retrofits, and no retrofit at all (`null`), cost nothing.
-const costOf = function (name: string | null | undefined): number {
-  return name == null
-    ? 0
-    : ((retrofitCostMap as Record<string, number>)[name] ?? 0);
-};
-
-// Get the retrofit cost for a single building, given its retrofit information.
-const buildingRetrofitCost = function (building: RetrofittedBuilding): number {
-  let cost = costOf(building.retrofit.passive.name);
-  for (const act of building.retrofit.active ?? []) {
-    cost += costOf(act.name);
-  }
-  return cost;
-};
-
 // Display a message at the top right, with a given color.
 function message(str: string, color = "purple") {
   $q.notify({
@@ -1583,33 +1378,15 @@ function message(str: string, color = "purple") {
 // True while a predict or reset request is in flight. Disables the Apply and Reset buttons.
 const busy = ref(false);
 
-// Performs a backend request. Checks `res.ok` and returns the parsed body (the API returns JSON-encoded strings
-// for GeoJSON, which are parsed here as well). On failure, a notification with the status is shown and `ok` is false.
+// Performs a backend request through the API layer. On failure, a notification with the status is shown and `ok` is false,
+// so a failed request never looks like an empty response.
 // NOTE: A successful body can itself be `null` (e.g. `/api/reset/`), so success is reported via `ok`, not via the data.
 async function apiRequest<T>(
-  url: string,
-  init: RequestInit,
-  what: string
+  what: string,
+  request: () => Promise<T>
 ): Promise<{ ok: true; data: T } | { ok: false }> {
   try {
-    const res = await fetch(url, init);
-    if (!res.ok) {
-      let detail = res.statusText;
-      try {
-        const body = await res.json();
-        const d = body?.detail ?? body;
-        detail = typeof d === "string" ? d : JSON.stringify(d);
-      } catch (parseErr) {
-        // The error body is not JSON, keep the status text.
-        console.error("Could not parse error response body", parseErr);
-      }
-      throw new Error(`${res.status} ${detail}`.slice(0, 300));
-    }
-    const data = await res.json();
-    return {
-      ok: true,
-      data: (typeof data === "string" ? JSON.parse(data) : data) as T
-    };
+    return { ok: true, data: await request() };
   } catch (err) {
     console.error(`${what} failed`, err);
     message(
@@ -1711,15 +1488,8 @@ async function reset() {
     busy.value = true;
     try {
       // Trigger reset API endpoint for the user.
-      const res = await apiRequest<null>(
-        `api/reset/?user_id=${user_uuid.value}`,
-        {
-          method: "GET",
-          headers: {
-            "Content-Type": "application/json"
-          }
-        },
-        "Reset"
+      const res = await apiRequest("Reset", () =>
+        resetRetrofits(user_uuid.value)
       );
       if (!res.ok) return;
 
@@ -1778,14 +1548,14 @@ async function predict() {
     busy.value = true;
     try {
       // If we do not deviate from the defaults, mention this to the user.
-      if (
-        passiveRetrofit.value.name === null &&
-        coolingRetrofit.value.name ===
-          activeCoolingRetrofits.value[defaultCoolingRetrofitIndex]?.value
-            .name &&
-        heatingRetrofit.value.name ===
-          activeHeatingRetrofits.value[defaultHeatingRetrofitIndex]?.value.name
-      ) {
+      const selection = {
+        buildingIds: ids,
+        passive: passiveRetrofit.value,
+        cooling: coolingRetrofit.value,
+        heating: heatingRetrofit.value,
+        squareId: square
+      };
+      if (isDefaultSelection(selection, RETROFIT_DEFAULTS)) {
         message(
           `Default retrofits selected, resetting retrofits for buildings: ${ids}`,
           "grey"
@@ -1795,30 +1565,11 @@ async function predict() {
       }
 
       // Request prediction. See backend for the Pydantic models used.
-      const result = await apiRequest<Record<string, PredictionEntry>>(
-        `api/predict/?user_id=${user_uuid.value}`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            buildings: ids,
-            r_package: passiveRetrofit.value,
-            r_active: [coolingRetrofit.value, heatingRetrofit.value].filter(
-              r =>
-                // NOTE: The API backend passes this as a no-op to the prediction backend, if it is not sent.
-                r?.name !=
-                  activeHeatingRetrofits.value[defaultHeatingRetrofitIndex]
-                    ?.value.name &&
-                r?.name !=
-                  activeCoolingRetrofits.value[defaultCoolingRetrofitIndex]
-                    ?.value.name
-            ),
-            square_id: square // This is simply for some rudimentary backtracking of which square a retrofitted building is in.
-          }),
-          headers: {
-            "Content-Type": "application/json"
-          }
-        },
-        "Retrofit computation"
+      const result = await apiRequest("Retrofit computation", () =>
+        predictRetrofits(
+          user_uuid.value,
+          buildPredictRequest(selection, RETROFIT_DEFAULTS)
+        )
       );
       if (!result.ok) return;
       const json = result.data;
@@ -2018,12 +1769,12 @@ async function loadBuildings(
 ): Promise<boolean> {
   const requestId = ++buildingsRequestId;
   const combined = getSquareFeature(squareId);
-  if (!combined) {
+  const square = combined?.geometry.coordinates[0];
+  if (!combined || !square) {
     console.error(`Square ${squareId} not found in the loaded GeoJSON`);
     message(`Square ${squareId} could not be found.`, "negative");
     return false;
   }
-  const square = combined.geometry.coordinates[0];
 
   // Zoom in on and pan to the square, only when the user clicked it.
   if (flyToSquare) {
@@ -2034,16 +1785,8 @@ async function loadBuildings(
   }
 
   // NOTE: This is for when we actually will use a backend.
-  const fetched = await apiRequest<BuildingCollection>(
-    `api/buildings/?user_id=${user_uuid.value}`,
-    {
-      method: "POST",
-      body: JSON.stringify({ coordinates: square, square_id: squareId }),
-      headers: {
-        "Content-Type": "application/json"
-      }
-    },
-    "Loading buildings"
+  const fetched = await apiRequest("Loading buildings", () =>
+    fetchBuildings(user_uuid.value, square, squareId)
   );
 
   // A newer request was started in the meantime: drop this response.
@@ -2194,15 +1937,8 @@ watch(
     );
 
     // Keep track of retroed buildings so far.
-    const retrofits = await apiRequest<Record<string, RetrofittedBuilding>>(
-      `api/retrofits/?user_id=${user_uuid.value}`,
-      {
-        method: "GET",
-        headers: {
-          "Content-Type": "application/json"
-        }
-      },
-      "Loading retrofits"
+    const retrofits = await apiRequest("Loading retrofits", () =>
+      fetchRetrofits(user_uuid.value)
     );
     retrofittedBuildings.value = (retrofits.ok && retrofits.data) || {};
 
@@ -2246,19 +1982,26 @@ onMounted(async () => {
     user_uuid.value = uuidv4();
   }
 
-  const bdata: FeatureCollection = await (await fetch(boundaryUrl)).json();
-  boundariesJSON.value = {
-    type: "FeatureCollection",
-    features: bdata.features.map(feature => {
-      const point = center(feature);
-      point.properties = { ...feature.properties };
-      return point;
-    })
-  };
+  const boundaries = await apiRequest("Loading boundaries", () =>
+    requestJson<FeatureCollection>(boundaryUrl)
+  );
+  if (boundaries.ok) {
+    boundariesJSON.value = {
+      type: "FeatureCollection",
+      features: boundaries.data.features.map(feature => {
+        const point = center(feature);
+        point.properties = { ...feature.properties };
+        return point;
+      })
+    };
+  }
 
-  socialJSON.value = (await (
-    await fetch(rotterdamUrl)
-  ).json()) as SquareCollection;
+  const squares = await apiRequest("Loading squares", () =>
+    requestJson<SquareCollection>(rotterdamUrl)
+  );
+  if (squares.ok) {
+    socialJSON.value = squares.data;
+  }
 
   // NOTE: This is code to load pyodide.
   //       In case you want to use it. It supports geopandas among other things.
