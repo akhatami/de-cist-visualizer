@@ -97,7 +97,8 @@
             </div>
             <div class="bg-blue-grey-1">
               <q-img
-                :src="`api/idf/?bag_id=${buildingIdToVisualize}&user_id=${user_uuid}`"
+                v-if="buildingIdToVisualize != null"
+                :src="`api/idf/?bag_id=${encodeURIComponent(buildingIdToVisualize)}&user_id=${encodeURIComponent(user_uuid)}&v=${idfImageVersion}`"
                 style="margin: auto"
                 width="128"
                 height="128"
@@ -1239,6 +1240,7 @@ const showComputedFeatures = ref<boolean>(false);
 
 // The currently selected tool.
 const currentTool = ref<"general" | "select">("general");
+const idfImageVersion = ref(0); // Incremented after each successful predict/reset, so that the browser does not show a cached image.
 
 // Selection refs.
 // NOTE: To support selecting multiple squares, you will have to change this to a list and adapt the other methods that use it.
@@ -1677,6 +1679,7 @@ async function reset() {
 
       // Reset the reactive state.
       retrofittedBuildings.value = {};
+      idfImageVersion.value++;
 
       // Reload the buildings for the selected square.
       if (selectedSquareId.value != undefined) {
@@ -1753,6 +1756,7 @@ async function predict() {
       );
       if (!result.ok) return;
       const json = result.data;
+      idfImageVersion.value++;
 
       // Update the retrofitted buildings ref. A bit crude.
       for (const buildingId of ids) {
